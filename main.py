@@ -170,6 +170,7 @@ def main():
     print("   WH0 - Wheat (强麦)")
     print("   M0  - Soybean Meal (豆粕)")
     print("   C0  - Corn (玉米)")
+    print("   for more symbols refer to https://akshare.akfamily.xyz/data/futures/futures.html")
     
     symbol = input("\n👉 Enter symbol (default: A0): ").strip().upper()
     if not symbol:
@@ -316,6 +317,7 @@ def main():
     
     report = ProcurementReportGenerator(
         price_series=price_series,
+        symbol=symbol,
         trained_model=trained_model,
         model_config=config_info
     )

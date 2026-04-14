@@ -13,12 +13,16 @@ class ProcurementReportGenerator:
     Procurement Decision Report Generator with Variance Analysis
     """
     
-    def __init__(self, price_series, trained_model, model_config=None, holdout_test=None):
+    def __init__(self, price_series, trained_model, symbol="A0", model_config=None, holdout_test=None):
         self.price_series = price_series
         self.trained_model = trained_model
+        self.symbol = symbol
         self.holdout_test = holdout_test
         self.current_price = price_series.iloc[-1]
         self.report_date = datetime.now()
+        
+        # Get commodity name from symbol
+        self._set_commodity_name()
         
         # Extract config from model if available
         self._extract_model_config(model_config)
@@ -28,6 +32,26 @@ class ProcurementReportGenerator:
         self._analyze_market()
         self._generate_recommendation()
         self._calculate_backtest()
+    
+    def _set_commodity_name(self):
+        """Set commodity name based on symbol, for more contracts refer to https://akshare.akfamily.xyz/data/futures/futures.html"""
+        commodity_names = {
+            'A0': 'Soybean (Dou Yi)',
+            'RB0': 'Rebar (Luo Wen Gang)',
+            'PP0': 'Polypropylene',
+            'WH0': 'Wheat (Qiang Mai)',
+            'M0': 'Soybean Meal (Dou Po)',
+            'C0': 'Corn (Yu Mi)',
+            'I0': 'Iron Ore',
+            'TA0': 'PTA',
+            'MA0': 'Methanol',
+            'RM0': 'Rapeseed Meal',
+            'Y0': 'Soybean Oil',
+            'P0': 'Palm Oil',
+            'CF0': 'Cotton',
+            'SR0': 'Sugar'
+        }
+        self.commodity_name = commodity_names.get(self.symbol, f"Futures ({self.symbol})")
     
     def _extract_model_config(self, model_config):
         """Extract model configuration"""
@@ -51,12 +75,11 @@ class ProcurementReportGenerator:
         try:
             forecast_result = self.trained_model.get_forecast(steps=5)
             self.forecast = forecast_result.predicted_mean
-            self.forecast_ci_80 = forecast_result.conf_int(alpha=0.2)  # 80% confidence
-            self.forecast_ci_95 = forecast_result.conf_int(alpha=0.05) # 95% confidence
+            self.forecast_ci_80 = forecast_result.conf_int(alpha=0.2)
+            self.forecast_ci_95 = forecast_result.conf_int(alpha=0.05)
             
-            # Calculate variance metrics
-            self.prediction_std = forecast_result.se_mean  # Standard error
-            self.prediction_variance = self.prediction_std ** 2  # Variance
+            self.prediction_std = forecast_result.se_mean
+            self.prediction_variance = self.prediction_std ** 2
             
             self.predicted_prices = self.forecast.values
             self.lower_bounds_80 = self.forecast_ci_80.iloc[:, 0].values
@@ -86,7 +109,6 @@ class ProcurementReportGenerator:
                 self.lower_bounds_95 = self.predicted_prices * 0.92
                 self.upper_bounds_95 = self.predicted_prices * 1.08
         
-        # Get residual standard deviation from model
         if hasattr(self.trained_model, 'resid'):
             self.residual_std = self.trained_model.resid.std()
         else:
@@ -94,7 +116,6 @@ class ProcurementReportGenerator:
         
         self.expected_change = (self.predicted_prices[-1] - self.current_price) / self.current_price * 100
         
-        # Calculate variance trend
         if len(self.variances) >= 2:
             self.variance_increase = (self.variances[-1] / self.variances[0] - 1) * 100
         else:
@@ -126,7 +147,6 @@ class ProcurementReportGenerator:
             self.direction_icon = "📈"
             self.detail = "Bring forward next week's procurement plan"
             
-            # Adjust for high variance
             if self.variance_increase > 50:
                 self.action = "Cautious Increase"
                 self.adjustment = "+10%"
@@ -199,9 +219,10 @@ class ProcurementReportGenerator:
     def to_excel(self, filepath=None):
         """Generate Excel report with variance"""
         if filepath is None:
-            filepath = f"reports/procurement_report_{self.report_date.strftime('%Y%m%d_%H%M%S')}.xlsx"
+            filepath = f"reports/futures_report_{self.symbol}_{self.report_date.strftime('%Y%m%d_%H%M%S')}.xlsx"
         else:
-            filepath = f"{filepath}_{self.report_date.strftime('%Y%m%d_%H%M%S')}.xlsx"
+            filepath = f"{filepath}/futures_report_{self.symbol}_{self.report_date.strftime('%Y%m%d_%H%M%S')}.xlsx"
+
         
         with pd.ExcelWriter(filepath, engine='openpyxl') as writer:
             # Sheet 1: Forecast with Variance
@@ -250,9 +271,9 @@ class ProcurementReportGenerator:
             
             # Sheet 5: Model Configuration
             config_df = pd.DataFrame({
-                'Parameter': ['ARIMA Order (p)', 'ARIMA Order (d)', 'ARIMA Order (q)', 
+                'Parameter': ['Symbol', 'Commodity', 'ARIMA Order (p)', 'ARIMA Order (d)', 'ARIMA Order (q)', 
                             'Training Window', 'Forecast Horizon'],
-                'Value': [self.best_p, self.best_d, self.best_q, 
+                'Value': [self.symbol, self.commodity_name, self.best_p, self.best_d, self.best_q, 
                          f"{self.best_window} days", "5 trading days"]
             })
             if self.mae_model:
@@ -277,9 +298,9 @@ class ProcurementReportGenerator:
     def to_markdown(self, filepath=None):
         """Generate Markdown report with variance"""
         if filepath is None:
-            filepath = f"reports/procurement_report_{self.report_date.strftime('%Y%m%d_%H%M%S')}.md"
+            filepath = f"reports/futures_report_{self.symbol}_{self.report_date.strftime('%Y%m%d_%H%M%S')}.md"
         else:
-            filepath = f"{filepath}_{self.report_date.strftime('%Y%m%d_%H%M%S')}.md"
+            filepath = f"{filepath}/futures_report_{self.symbol}_{self.report_date.strftime('%Y%m%d_%H%M%S')}.md"
         
         # Determine risk level emoji
         if self.variance_increase > 50:
@@ -289,8 +310,9 @@ class ProcurementReportGenerator:
         else:
             risk_emoji = "🟢 LOW"
         
-        md_content = f"""# 🌾 Soybean Futures Procurement Report
+        md_content = f"""# 🌾 {self.commodity_name} Futures Procurement Report
 
+**Symbol:** {self.symbol}
 **Generated:** {self.report_date.strftime('%Y-%m-%d %H:%M:%S')}
 
 ---
@@ -335,7 +357,7 @@ class ProcurementReportGenerator:
 | Prediction Std (Day 5) | {self.std_errors[-1]:.2f} CNY/ton |
 | Risk Level | {risk_emoji} |
 
-> **Interpretation:** Variance measures forecast uncertainty. Higher variance = less confidence in the prediction. The variance growth of {self.variance_increase:.1f}% over 5 days indicates how uncertainty accumulates.
+> **Interpretation:** Variance measures forecast uncertainty. Higher variance = less confidence in the prediction.
 
 ---
 
@@ -373,6 +395,8 @@ class ProcurementReportGenerator:
 
 | Parameter | Value |
 |-----------|-------|
+| Symbol | {self.symbol} |
+| Commodity | {self.commodity_name} |
 | ARIMA Order | ({self.best_p}, {self.best_d}, {self.best_q}) |
 | Training Window | {self.best_window} days |
 | Forecast Horizon | 5 trading days |
@@ -409,7 +433,7 @@ class ProcurementReportGenerator:
 
 *This report is for reference only. Decisions should be made based on actual business conditions.*
 
-*Report generated by Soybean Futures ARIMA Forecast System with Variance Analysis*
+*Report generated by {self.commodity_name} ARIMA Forecast System*
 """
         
         with open(filepath, "w", encoding="utf-8") as f:
@@ -418,16 +442,15 @@ class ProcurementReportGenerator:
         print(f"✅ Markdown report saved: {filepath}")
         return filepath
     
-    def generate_all(self, base_filename=None):
+    def generate_all(self, saved_folder="reports"):
         """Generate both Excel and Markdown reports"""
-        if base_filename is None:
-            base_filename = f"reports/procurement_report"
 
-        excel_file = self.to_excel(base_filename)
-        md_file = self.to_markdown(base_filename)
+
+        excel_file = self.to_excel(saved_folder)
+        md_file = self.to_markdown(saved_folder)
         
         print("\n" + "=" * 60)
-        print("📋 REPORTS GENERATED SUCCESSFULLY")
+        print(f"📋 REPORTS GENERATED FOR {self.symbol} - {self.commodity_name}")
         print("=" * 60)
         print(f"  📊 Excel:    {excel_file}")
         print(f"  📝 Markdown: {md_file}")
@@ -444,7 +467,7 @@ class ProcurementReportGenerator:
 # Convenience function for quick report generation
 # ============================================================
 
-def generate_report(price_series, trained_model, **kwargs):
+def generate_report(price_series, trained_model, symbol="A0", **kwargs):
     """Convenience function to quickly generate a report"""
-    generator = ProcurementReportGenerator(price_series, trained_model, **kwargs)
+    generator = ProcurementReportGenerator(price_series, trained_model, symbol=symbol, **kwargs)
     return generator.generate_all()
