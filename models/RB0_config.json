@@ -1,0 +1,11 @@
+{
+    "training_window": 150,
+    "order": [
+        0,
+        1,
+        0
+    ],
+    "validation_mae": 30.481818181818188,
+    "save_date": "2026-04-14 21:31:12",
+    "symbol": "RB0"
+}
